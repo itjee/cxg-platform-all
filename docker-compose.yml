@@ -1,0 +1,90 @@
+version: '3.8'
+
+services:
+  # 데이터베이스
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: ai_platform
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./packages/database/scripts:/docker-entrypoint-initdb.d
+    networks:
+      - ai-platform
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - ai-platform
+
+  # 통합 백엔드 API
+  api:
+    build: ./apps/api
+    ports:
+      - "8000:8000"
+    environment:
+      - DEBUG=true
+      - MANAGER_DATABASE_URL=postgresql://postgres:password@postgres/manages
+      - TENANT_DATABASE_URL=postgresql://postgres:password@postgres/tenants
+      - REDIS_URL=redis://redis:6379
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ./apps/api:/app
+      - /app/__pycache__
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+    networks:
+      - ai-platform
+
+  # 관리자 웹
+  mgmt-web:
+    build: ./apps/mgmt-web
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+      - NEXT_PUBLIC_APP_ENV=development
+    volumes:
+      - ./apps/mgmt-web:/app
+      - /app/node_modules
+      - /app/.next
+    command: npm run dev
+    networks:
+      - ai-platform
+
+  # 테넌트 웹
+  tnnt-web:
+    build: ./apps/tnnt-web
+    ports:
+      - "3001:3001"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+      - NEXT_PUBLIC_APP_ENV=development
+      - NEXT_PUBLIC_AI_ENABLED=true
+    volumes:
+      - ./apps/tnnt-web:/app
+      - /app/node_modules
+      - /app/.next
+    command: npm run dev
+    networks:
+      - ai-platform
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  ai-platform:
+    driver: bridge
